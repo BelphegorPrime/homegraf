@@ -1,0 +1,47 @@
+# Tests the bootstrap of the stack (bootstrap/), builds its container image, scans it and publishes it to git.szb.marcel.codes/marcel/homegraf-bootstrap.
+#   pull request           tests only (build only)
+#   push to main           tests and publishes :main and :sha-<commit>
+#   tag v1.2.3             publishes :1.2.3, :1.2 and :latest
+name: bootstrap
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: bootstrap-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  test:
+    runs-on: docker
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        image:
+          - python:3.11-slim-bookworm@sha256:a83ba18aef0f865b1a4a611c2cf460fe446f2795673bbb9fe43be570439e3b39
+          - python:3.14-slim-bookworm@sha256:3fe1a0b6c2d6b2ebb572906cdabeca75aeb558c0c17db5ffefbcf8094871c32b
+    container:
+      image: ${{ matrix.image }}
+    steps:
+      - name: git
+        run: apt-get update -q && apt-get install -y -q --no-install-recommends git curl ca-certificates
+      - name: checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q . && git config --global --add safe.directory "$PWD"
+          git -c http.extraheader="Authorization: token $TOKEN" fetch -q --no-tags "${{ github.server_url }}/${{ github.repository }}.git" "${{ github.sha }}"
+          git checkout -q "${{ github.sha }}"
+      - name: tests (standard library only)
+        working-directory: bootstrap
+        run: |
+          set -o pipefail
+          python -W error::ResourceWarning -m unittest discover -s tests -t . -v

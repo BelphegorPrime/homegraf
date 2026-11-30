@@ -83,10 +83,12 @@ bash scripts/check-seed.sh
 - Build artifacts (`*.egg-info`, `__pycache__`) never go into a commit.
 - Answer every operator comment; a pull request is not done while one is unanswered.
 - A test skipped for a missing tool is "not verified", not "passed".
+- Every image (`app/Dockerfile`, `bootstrap/Dockerfile`) keeps its `apt-get upgrade` layer keyed by `APT_REFRESH`: the image scans fail on Debian fixes the base image does not carry yet.
+- The agents template (`seed/infra/homelab/templates/agents/compose.yaml`) pins the ForgeHands release whose settings `docs/agents.md` describes; a doc change about ForgeHands behaviour checks that pin first.
 
 ## Working unattended
 
-Nobody answers questions during the run. If the ticket leaves a decision open, write the open question and the reading of the ticket you took into the pull request body, then carry on.
+Nobody answers questions during the run. If the ticket leaves a decision open, write the open question and the reading of the ticket you took into the pull request body, then carry on. When a reviewer asks for a change in a file outside the ticket's file list, say so in the pull request instead of working around it: the operator extends the ticket.
 
 For code covered by a test suite, write the failing test first (skill `test-driven-development`). For a failing check, find the cause before changing anything (skill `systematic-debugging`).
 

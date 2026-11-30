@@ -270,7 +270,7 @@ The three `-free` routes need no label and exist only with a free model; `ai:rea
 `fallback_to` while their tier is out of quota. `ai:changes` and `ci:failure` escalate their last round to `ai:escalate`. A route may also
 set `max_concurrent` (that tier).
 
-The guards are operational, not financial: a route's `max_iterations` bounds the LLM calls of one run, a run longer than 120 minutes
+The guards are operational, not financial: a route's `max_iterations` caps agent iterations of one run, not a guaranteed model-call count; a run longer than 120 minutes
 (`FORGEHANDS_MAX_RUN_MINUTES`) is stopped, `FORGEHANDS_MAX_CONCURRENT_PER_TIER` (2) and `FORGEHANDS_MAX_CONCURRENT` (4, stack-wide) bound
 the runs in flight, and `FORGEHANDS_MAX_RUNS_PER_HOUR` (30) bounds the starts. None of them caps tokens or dollars;
 [agents.md](agents.md#limits) has the limits and the rounds.
@@ -452,8 +452,8 @@ factory run: only after preflight, the agent user, labels and hooks, the mirror,
 mode `0600`, is replaced atomically, is at most 64 KiB and has the shape `{"ready": <bool>, "env": {...}}`. ForgeHands reads it from
 `FORGEHANDS_RUNTIME_FILE` and starts direct mode only with it. `env` holds these names: `FORGEJO_URL`, `FORGEJO_TOKEN`,
 `FORGEJO_WEBHOOK_SECRET`, `OPENHANDS_API_URL`, `OPENHANDS_API_KEY`, `AGENT_SECRETS`, `LABEL_ROUTES`, `ALLOWED_REPOS`, `ALLOWED_SENDERS`,
-`HUMAN_LOGIN`, `MERGE_POLICY`, `MAX_CONCURRENT_PER_TIER`, `MAX_CONCURRENT`, `MAX_RUNS_PER_HOUR`, `MAX_RUN_MINUTES`, `MAX_ROUNDS` and,
-only when set, `TIER_WEEKLY_BUDGETS`. The `env` object also includes an entry for each name listed in `AGENT_SECRETS`.
+`HUMAN_LOGIN`, `MERGE_POLICY`, `MAX_CONCURRENT_PER_TIER`, `MAX_CONCURRENT`, `MAX_RUNS_PER_HOUR`, `MAX_RUN_MINUTES`, `MAX_ROUNDS`. The `env`
+object also includes an entry for each name listed in `AGENT_SECRETS`.
 
 **Failure.** On any failed stage `_invalidate` rewrites an existing handoff as `{"ready": false, "env": {}}`; when the failure happens
 before any handoff was written, no file is left behind. Invalidation is best-effort: `_invalidate` ignores an `OSError` from that rewrite,

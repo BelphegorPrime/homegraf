@@ -91,6 +91,10 @@ jobs:
             org.opencontainers.image.description=One-shot configuration of the homegraf stack (Forgejo, Komodo, Nginx Proxy Manager, Infisical, AdGuard Home)
 
       # The build context is the repository root (the image may contain seed/); .dockerignore keeps it to what the image needs.
+      # The day goes into the build as APT_REFRESH (bootstrap/Dockerfile): the apt upgrade layer is rebuilt once a day.
+      - id: aptrefresh
+        run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
       - name: Build for the scan
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -99,6 +103,8 @@ jobs:
           platforms: linux/amd64
           load: true
           tags: homegraf-bootstrap:scan
+          build-args: |
+            APT_REFRESH=${{ steps.aptrefresh.outputs.day }}
           cache-from: type=gha,scope=bootstrap
           cache-to: type=gha,scope=bootstrap,mode=max
 
@@ -120,6 +126,8 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
+          build-args: |
+            APT_REFRESH=${{ steps.aptrefresh.outputs.day }}
           labels: ${{ steps.meta.outputs.labels }}
           provenance: mode=max
           sbom: true

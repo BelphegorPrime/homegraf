@@ -1,6 +1,7 @@
 import shutil
 import tempfile
 import unittest
+from urllib.parse import unquote
 
 from hgboot.branch_protection import BranchProtection
 from hgboot.state import State
@@ -25,11 +26,20 @@ class FakeProtectionForgejo:
         self.protections: list[dict] = []
         self.writes: list[tuple] = []
         self.requests: list[str] = []
+        self.ignore_patch = False
 
     def __call__(self, req):
         path, _, _query = req.path.partition("?")
         self.requests.append(path)
-        if req.method in ("PATCH", "POST"):
+        if req.method == "PATCH":
+            self.writes.append((req.method, path, req.json))
+            rule_name = unquote(path.rsplit("/", 1)[-1])
+            if not self.ignore_patch:
+                for rule in self.protections:
+                    if (rule.get("rule_name") or rule.get("branch_name")) == rule_name:
+                        rule.update(req.json)
+            return 200, {}
+        if req.method == "POST":
             self.writes.append((req.method, path, req.json))
             return 200, {}
         if path == "/api/v1/user":
@@ -41,6 +51,12 @@ class FakeProtectionForgejo:
             return 200, repo
         if path == f"/api/v1/repos/{REPO}/branch_protections":
             return 200, self.protections
+        prefix = f"/api/v1/repos/{REPO}/branch_protections/"
+        if req.method == "GET" and path.startswith(prefix):
+            rule_name = unquote(path[len(prefix):])
+            for rule in self.protections:
+                if (rule.get("rule_name") or rule.get("branch_name")) == rule_name:
+                    return 200, rule
         return 404, {"message": f"unexpected {req.method} {path}"}
 
 
@@ -114,9 +130,69 @@ class LookupTests(ProtectionTest):
 
     def test_rule_is_found_by_rule_name(self):
         self.fake.protections = [{"rule_name": "trunk"}]
-        with self.assertRaises(NotImplementedError):
+        self.assertEqual(self.protection().reconcile().action, "updated")
+
+
+class ReconcileTests(ProtectionTest):
+    def setUp(self):
+        super().setUp()
+        self.fake.protections = [{"rule_name": "trunk", "enable_status_check": True,
+                                  "status_check_contexts": ["ci / seed (*)", "b"], "enable_push": False}]
+
+    def test_first_run_makes_exactly_one_patch(self):
+        result = self.protection().reconcile()
+        desired = {"enable_push": True, "enable_push_whitelist": True, "push_whitelist_usernames": ["op"],
+                   "enable_merge_whitelist": True, "merge_whitelist_usernames": ["forgehands"]}
+        self.assertEqual((result.action, result.operator, result.agent, result.branch),
+                         ("updated", "op", "forgehands", "trunk"))
+        self.assertEqual(len(self.fake.writes), 1)
+        self.assertEqual(self.fake.writes[0], ("PATCH", "/api/v1/repos/owner/infrastructure/branch_protections/trunk", desired))
+
+    def test_status_checks_are_preserved_in_order(self):
+        self.protection().reconcile()
+        rule = self.fake.protections[0]
+        self.assertEqual(rule["status_check_contexts"], ["ci / seed (*)", "b"])
+        self.assertIs(rule["enable_status_check"], True)
+        self.assertNotIn("status_check_contexts", self.fake.writes[0][2])
+        self.assertNotIn("enable_status_check", self.fake.writes[0][2])
+
+    def test_second_run_is_unchanged_and_writes_nothing(self):
+        self.protection().reconcile()
+        result = self.protection().reconcile()
+        self.assertEqual(result.action, "unchanged")
+        self.assertEqual(len(self.fake.writes), 1)
+
+    def test_partial_rule_is_completed(self):
+        self.fake.protections[0].update(enable_push=True, enable_push_whitelist=True,
+                                        push_whitelist_usernames=["op"])
+        self.assertEqual(self.protection().reconcile().action, "updated")
+        self.assertEqual(len(self.fake.writes), 1)
+
+    def test_agent_on_push_whitelist_is_removed(self):
+        self.fake.protections[0].update(push_whitelist_usernames=["op", "forgehands"])
+        self.protection().reconcile()
+        self.assertEqual(len(self.fake.writes), 1)
+        self.assertEqual(self.fake.writes[0][2]["push_whitelist_usernames"], ["op"])
+
+    def test_read_back_mismatch_raises(self):
+        self.fake.ignore_patch = True
+        with self.assertRaisesRegex(StepError, "read-back"):
             self.protection().reconcile()
-        self.assertEqual(self.fake.writes, [])
+
+    def test_other_branch_rules_are_untouched(self):
+        other = {"rule_name": "release"}
+        self.fake.protections.append(other.copy())
+        self.protection().reconcile()
+        self.assertEqual(other, self.fake.protections[1])
+        self.assertEqual(len(self.fake.writes), 1)
+        self.assertTrue(self.fake.writes[0][1].endswith("/trunk"))
+
+    def test_no_force_push_fields_are_sent(self):
+        from hgboot.branch_protection import NO_FORCE_PUSH_FIELDS
+        self.assertEqual(NO_FORCE_PUSH_FIELDS, {})
+        self.protection().reconcile()
+        self.assertEqual(set(self.fake.writes[0][2]), {"enable_push", "enable_push_whitelist",
+                         "push_whitelist_usernames", "enable_merge_whitelist", "merge_whitelist_usernames"})
 
 
 if __name__ == "__main__":

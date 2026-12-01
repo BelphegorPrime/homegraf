@@ -219,6 +219,17 @@ class HardeningTests(ProtectionTest):
             callable_()
         return out.getvalue(), err.getvalue()
 
+    def test_unreachable_forgejo_is_a_step_error(self):
+        srv = Server(self.fake)
+        url = srv.url
+        srv.close()
+        cfg = config(tmp=self.tmp, forgejo_url=url)
+        protection = BranchProtection(cfg, self.state, REPO, token=self.SECRET, agent_login=AGENT)
+        with self.assertRaises(StepError) as ctx:
+            protection.reconcile()
+        self.assertIn("unreachable", str(ctx.exception))
+        self.assertNotIn(self.SECRET, str(ctx.exception))
+
     def test_error_message_redacts_the_token(self):
         self.fake.fail[("GET", "/api/v1/user")] = (500, {"message": "bad token tok-SECRET-123"})
         with self.assertRaises(StepError) as ctx:

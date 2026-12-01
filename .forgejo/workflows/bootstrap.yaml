@@ -55,6 +55,7 @@ jobs:
       contents: read
     # This private repository accepts PRs only from agent users and the operator.
     # Never run this privileged DinD job for fork pull requests; do not publish ports.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     services:
       docker:
         image: docker:29.9.2-dind@sha256:9e79b879b177fbd72c34376a3dd3d91747da5db49e1f560f76aea59561471977 # docker:29.9.2-dind

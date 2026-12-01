@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from urllib.parse import quote
 from .factory_ci import _repository
 from .http import Unreachable, request
-from .steps import StepError
+from .steps import StepError, log, warn
 STEP = "branch-protection"
 # TODO(check task): Forgejo 17.0.2 swagger has no force-push or deletion field; ticket #394 verifies
 NO_FORCE_PUSH_FIELDS: dict = {}
@@ -37,6 +37,9 @@ class BranchProtection:
     def _redact(self, value: str) -> str:
         return value.replace(self.token, "[redacted]") if self.token else value
 
+    def _fail(self, message: str) -> StepError:
+        return StepError(self._redact(message))
+
     def _reason(self, response) -> str:
         try:
             data = response.json()
@@ -51,29 +54,31 @@ class BranchProtection:
         try:
             response = self.http(method, self.api + path, body=body, headers=self._headers())
         except Unreachable as exc:
-            raise StepError(f"{what}: Forgejo is unreachable ({self._redact(str(exc))})") from None
+            raise self._fail(f"{what}: Forgejo is unreachable ({self._redact(str(exc))})") from None
         if not response.ok:
             reason = self._reason(response)
             detail = f": {reason}" if reason else ""
-            raise StepError(f"{what}: Forgejo answered {response.status}{detail}")
+            raise self._fail(f"{what}: Forgejo answered {response.status}{detail}")
         return response
 
     def _json(self, response, what: str):
         try:
             return response.json()
         except ValueError:
-            raise StepError(f"{what}: Forgejo did not answer with JSON") from None
+            raise self._fail(f"{what}: Forgejo did not answer with JSON") from None
 
     def _operator(self) -> str:
         what = "reading the owner of the operator token"
         data = self._json(self._call("GET", "/user", what=what), what)
         login = data.get("login") if isinstance(data, dict) else None
         if not isinstance(login, str) or not login:
-            raise StepError(f"{what}: Forgejo did not name the user")
+            raise self._fail(f"{what}: Forgejo did not name the user")
         if login.lower() == self.agent_login.lower():
-            raise StepError(f"the operator token belongs to {login} and the agent user is {self.agent_login}: the "
-                            "factory refuses to protect a shared identity, because a push whitelist that holds the "
-                            "operator holds the agent too")
+            message = (f"the operator token belongs to {login} and the agent user is {self.agent_login}: the "
+                       "factory refuses to protect a shared identity, because a push whitelist that holds the "
+                       "operator holds the agent too")
+            warn(self.step, message)
+            raise self._fail(message)
         return login
 
     def _default_branch(self) -> str:
@@ -81,7 +86,7 @@ class BranchProtection:
         data = self._json(self._call("GET", f"/repos/{self.repository}", what=what), what)
         branch = data.get("default_branch") if isinstance(data, dict) else None
         if not isinstance(branch, str) or not branch.strip():
-            raise StepError(f"{self.repository}: Forgejo names no default branch, refusing to guess")
+            raise self._fail(f"{self.repository}: Forgejo names no default branch, refusing to guess")
         return branch
 
     def _rule(self, branch: str) -> dict | None:
@@ -90,7 +95,7 @@ class BranchProtection:
         if isinstance(protections, dict):
             protections = protections.get("branch_protections") or []
         if not isinstance(protections, list):
-            raise StepError(f"{what}: Forgejo did not answer with a list")
+            raise self._fail(f"{what}: Forgejo did not answer with a list")
         for protection in protections:
             if isinstance(protection, dict) and (protection.get("rule_name") or protection.get("branch_name")) == branch:
                 return protection
@@ -98,11 +103,12 @@ class BranchProtection:
 
     def reconcile(self) -> ProtectionResult:
         operator = self._operator()
+        log(self.step, f"{self.repository}: operator {operator}, agent {self.agent_login}")
         branch = self._default_branch()
         rule = self._rule(branch)
         if rule is None:
-            raise StepError(f"{self.repository}: the required-checks step has not created the protection on "
-                            f"{branch} yet")
+            raise self._fail(f"{self.repository}: the required-checks step has not created the protection on "
+                             f"{branch} yet")
         desired = self._desired(operator)
         if self._differs(rule, desired):
             name = rule.get("rule_name") or rule.get("branch_name")
@@ -112,11 +118,12 @@ class BranchProtection:
                                    f"{self.repository}: reading protection on {branch}")
             differing = self._differing_keys(read_back, desired)
             if differing:
-                raise StepError(f"{self.repository}: the read-back of the protection on {branch} differs from what "
-                                f"was written: {', '.join(differing)}")
+                raise self._fail(f"{self.repository}: the read-back of the protection on {branch} differs from what "
+                                 f"was written: {', '.join(differing)}")
             action = "updated"
         else:
             action = "unchanged"
+        log(self.step, f"{self.repository}: protection on {branch} {action}")
         return ProtectionResult(branch, action, operator, self.agent_login)
 
     def _desired(self, operator: str) -> dict:

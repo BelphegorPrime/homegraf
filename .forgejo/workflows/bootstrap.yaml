@@ -53,6 +53,7 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
+      packages: write
     # This private repository accepts PRs only from agent users and the operator.
     # Never run this privileged DinD job for fork pull requests; do not publish ports.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
@@ -167,3 +168,58 @@ jobs:
         run: |
           trivy image --image-src docker --scanners vuln --pkg-types os,library --skip-db-update \
             --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 homegraf-bootstrap:scan
+
+      - name: Enable arm64 emulation
+        if: success() && steps.scan.outcome == 'success' && github.event_name == 'push' && steps.metadata.outputs.tags != '' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        run: docker run --privileged --rm tonistiigi/binfmt:latest@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0 --install arm64 # latest
+      - name: Set up publish builder
+        if: success() && steps.scan.outcome == 'success' && github.event_name == 'push' && steps.metadata.outputs.tags != '' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        run: |
+          docker buildx create --name publish --driver docker-container \
+            --driver-opt image=docker.io/moby/buildkit@sha256:ddd1ca44b21eda906e81ab14a3d467fa6c39cd73b9a39df1196210edcb8db59e
+          docker buildx inspect publish --bootstrap
+      # Try the job token first, then PACKAGES_TOKEN. Run 3689 job 4898 showed that this same registry rejects the job token at blob upload for the homegraf image. This image's credential choice can only be verified by the first run on main after the human merge; pull requests never log in.
+      - name: Login to Forgejo registry
+        if: success() && steps.scan.outcome == 'success' && github.event_name == 'push' && steps.metadata.outputs.tags != '' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        shell: bash
+        env:
+          JOB_USER: ${{ github.actor }}
+          JOB_TOKEN: ${{ github.token }}
+          PACKAGE_USER: ${{ vars.PACKAGES_USERNAME }}
+          PACKAGE_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+        run: |
+          set -euo pipefail
+          job_status=$(curl -sS -o /dev/null -w '%{http_code}' -u "$JOB_USER:$JOB_TOKEN" -X POST https://git.szb.marcel.codes/v2/marcel/homegraf-bootstrap/blobs/uploads/)
+          if [ "$job_status" = 202 ]; then
+            printf '%s' "$JOB_TOKEN" | docker login git.szb.marcel.codes --username "$JOB_USER" --password-stdin
+            echo 'Using job token'
+          else
+            package_status=$(curl -sS -o /dev/null -w '%{http_code}' -u "$PACKAGE_USER:$PACKAGE_TOKEN" -X POST https://git.szb.marcel.codes/v2/marcel/homegraf-bootstrap/blobs/uploads/)
+            if [ "$package_status" = 202 ]; then
+              printf '%s' "$PACKAGE_TOKEN" | docker login git.szb.marcel.codes --username "$PACKAGE_USER" --password-stdin
+              echo 'Using PACKAGES_TOKEN'
+            else
+              printf 'Registry write probes failed: job token HTTP %s; PACKAGES_TOKEN HTTP %s\n' "$job_status" "$package_status" >&2
+              exit 1
+            fi
+          fi
+      - name: Publish amd64 and arm64 image
+        if: success() && steps.scan.outcome == 'success' && github.event_name == 'push' && steps.metadata.outputs.tags != '' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        shell: bash
+        env:
+          TAGS: ${{ steps.metadata.outputs.tags }}
+        run: |
+          set -euo pipefail
+          trap 'docker logout git.szb.marcel.codes' EXIT
+          image=git.szb.marcel.codes/marcel/homegraf-bootstrap
+          read -r -a aliases <<< "$TAGS"
+          args=()
+          for tag in "${aliases[@]}"; do args+=(--tag "$image:$tag"); done
+          metadata="$RUNNER_TEMP/published-bootstrap.json"
+          docker buildx build --builder publish --push --platform linux/amd64,linux/arm64 \
+            --file bootstrap/Dockerfile --build-arg APT_REFRESH="$(date -u +%Y-%m-%d)" \
+            --label org.opencontainers.image.title=homegraf-bootstrap \
+            --label "org.opencontainers.image.description=One-shot configuration of the homegraf stack" \
+            --provenance=mode=max --sbom=true --metadata-file "$metadata" "${args[@]}" .
+          digest=$(node -e 'const d = require(process.argv[1])["containerimage.digest"]; if (!d) process.exit(1); console.log(d)' "$metadata")
+          for tag in "${aliases[@]}"; do printf 'Published %s:%s at %s\n' "$image" "$tag" "$digest"; done

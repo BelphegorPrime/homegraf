@@ -30,11 +30,14 @@ class FakeProtectionForgejo:
         self.protections: list[dict] = []
         self.writes: list[tuple] = []
         self.requests: list[str] = []
+        self.fail: dict[tuple[str, str], tuple[int, object]] = {}
         self.ignore_patch = False
 
     def __call__(self, req):
         path, _, _query = req.path.partition("?")
         self.requests.append(path)
+        if (req.method, path) in self.fail:
+            return self.fail[(req.method, path)]
         if req.method == "PATCH":
             self.writes.append((req.method, path, req.json))
             rule_name = unquote(path.rsplit("/", 1)[-1])
@@ -216,6 +219,17 @@ class HardeningTests(ProtectionTest):
             callable_()
         return out.getvalue(), err.getvalue()
 
+    def test_error_message_redacts_the_token(self):
+        self.fake.fail[("GET", "/api/v1/user")] = (500, {"message": "bad token tok-SECRET-123"})
+        with self.assertRaises(StepError) as ctx:
+            self.protection(token=self.SECRET).reconcile()
+        self.assertIn("500", str(ctx.exception))
+        self.assertNotIn(self.SECRET, str(ctx.exception))
+    def test_user_forbidden_is_a_step_error(self):
+        self.fake.fail[("GET", "/api/v1/user")] = (401, {"message": "unauthorized"})
+        with self.assertRaises(StepError):
+            self.protection(token=self.SECRET).reconcile()
+        self.assertEqual(self.fake.requests, ["/api/v1/user"])
     def test_token_is_never_printed(self):
         self.fake.protections = [{"rule_name": "trunk"}]
         p = self.protection(token=self.SECRET)

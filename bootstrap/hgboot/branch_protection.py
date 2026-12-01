@@ -1,10 +1,10 @@
-"""Branch protection reconciler, slice A: the read and refuse paths.
-One protection rule on the default branch of the factory repository: pushes are restricted to the operator and merges
-to the agent.  This slice only reads from Forgejo and refuses; it writes nothing.  The status-check fields belong to
-``factory_ci.py`` and are never sent from here.
+"""Reconcile whitelists on the existing default-branch protection rule.
+Pushes are restricted to the operator and merges to the agent. The status-check fields belong to ``factory_ci.py``
+and are never sent from here.
 """
 from __future__ import annotations
 from dataclasses import dataclass
+from urllib.parse import quote
 from .factory_ci import _repository
 from .http import Unreachable, request
 from .steps import StepError
@@ -97,10 +97,37 @@ class BranchProtection:
         return None
 
     def reconcile(self) -> ProtectionResult:
-        self._operator()
+        operator = self._operator()
         branch = self._default_branch()
         rule = self._rule(branch)
         if rule is None:
             raise StepError(f"{self.repository}: the required-checks step has not created the protection on "
                             f"{branch} yet")
-        raise NotImplementedError("slice B writes the whitelists")
+        desired = self._desired(operator)
+        if self._differs(rule, desired):
+            name = rule.get("rule_name") or rule.get("branch_name")
+            path = f"/repos/{self.repository}/branch_protections/{quote(str(name), safe='')}"
+            self._call("PATCH", path, body=desired, what=f"{self.repository}: updating protection on {branch}")
+            read_back = self._json(self._call("GET", path, what=f"{self.repository}: reading protection on {branch}"),
+                                   f"{self.repository}: reading protection on {branch}")
+            differing = self._differing_keys(read_back, desired)
+            if differing:
+                raise StepError(f"{self.repository}: the read-back of the protection on {branch} differs from what "
+                                f"was written: {', '.join(differing)}")
+            action = "updated"
+        else:
+            action = "unchanged"
+        return ProtectionResult(branch, action, operator, self.agent_login)
+
+    def _desired(self, operator: str) -> dict:
+        return {"enable_push": True, "enable_push_whitelist": True, "push_whitelist_usernames": [operator],
+                "enable_merge_whitelist": True, "merge_whitelist_usernames": [self.agent_login],
+                **NO_FORCE_PUSH_FIELDS}
+
+    @staticmethod
+    def _differing_keys(rule: dict, desired: dict) -> list[str]:
+        return [key for key, value in desired.items() if not isinstance(rule, dict) or rule.get(key) != value]
+
+    @classmethod
+    def _differs(cls, rule: dict, desired: dict) -> bool:
+        return bool(cls._differing_keys(rule, desired))

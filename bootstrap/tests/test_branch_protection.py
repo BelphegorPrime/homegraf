@@ -1,6 +1,10 @@
+import contextlib
+import io
+import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 from urllib.parse import unquote
 
 from hgboot.branch_protection import BranchProtection
@@ -193,6 +197,57 @@ class ReconcileTests(ProtectionTest):
         self.protection().reconcile()
         self.assertEqual(set(self.fake.writes[0][2]), {"enable_push", "enable_push_whitelist",
                          "push_whitelist_usernames", "enable_merge_whitelist", "merge_whitelist_usernames"})
+
+
+class HardeningTests(ProtectionTest):
+    SECRET = "tok-SECRET-123"
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop("HGBOOT_QUIET", None)
+
+    def capture(self, callable_):
+        out = io.StringIO()
+        err = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            callable_()
+        return out.getvalue(), err.getvalue()
+
+    def test_token_is_never_printed(self):
+        self.fake.protections = [{"rule_name": "trunk"}]
+        p = self.protection(token=self.SECRET)
+        out1, err1 = self.capture(p.reconcile)
+        out2, err2 = self.capture(p.reconcile)
+        self.assertNotIn(self.SECRET, out1)
+        self.assertNotIn(self.SECRET, err1)
+        self.assertNotIn(self.SECRET, out2)
+        self.assertNotIn(self.SECRET, err2)
+
+    def test_reconcile_logs_the_outcome(self):
+        self.fake.protections = [{"rule_name": "trunk"}]
+        p = self.protection(token=self.SECRET)
+        out1, _ = self.capture(p.reconcile)
+        out2, _ = self.capture(p.reconcile)
+        self.assertIn("[branch-protection]", out1)
+        self.assertIn("trunk", out1)
+        self.assertIn("updated", out1)
+        self.assertIn("unchanged", out2)
+
+    def test_shared_identity_warns_and_hides_token(self):
+        self.fake.operator = "ForgeHands"
+        p = self.protection(token=self.SECRET, agent_login="forgehands")
+        out = io.StringIO()
+        err = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            with self.assertRaises(StepError) as ctx:
+                p.reconcile()
+        self.assertIn("[branch-protection] WARNING:", err.getvalue())
+        self.assertNotIn(self.SECRET, out.getvalue())
+        self.assertNotIn(self.SECRET, err.getvalue())
+        self.assertNotIn(self.SECRET, str(ctx.exception))
 
 
 if __name__ == "__main__":

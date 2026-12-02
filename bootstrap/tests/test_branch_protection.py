@@ -223,21 +223,36 @@ class HardeningTests(ProtectionTest):
     def test_protections_endpoint_error_is_a_step_error(self):
         path = f"/api/v1/repos/{self.REPO}/branch_protections"
         self.fake.fail[("GET", path)] = (500, {"message": "boom"})
-        with self.assertRaises(StepError) as ctx:
-            self.capture(self.protection(token=self.SECRET).reconcile)
+        out = io.StringIO()
+        with self.assertRaises(StepError) as ctx, contextlib.redirect_stdout(out):
+            self.protection(token=self.SECRET).reconcile()
+        self.assertIn(
+            "[branch-protection] owner/infrastructure: operator op, agent forgehands",
+            out.getvalue(),
+        )
         self.assertIn("500", str(ctx.exception))
     def test_patch_rejected_is_a_step_error(self):
         path = f"/api/v1/repos/{self.REPO}/branch_protections/trunk"
         self.fake.protections = [{"rule_name": "trunk"}]
         self.fake.fail[("PATCH", path)] = (422, {"message": "nope"})
-        with self.assertRaises(StepError) as ctx:
-            self.capture(self.protection(token=self.SECRET).reconcile)
+        out = io.StringIO()
+        with self.assertRaises(StepError) as ctx, contextlib.redirect_stdout(out):
+            self.protection(token=self.SECRET).reconcile()
+        self.assertIn(
+            "[branch-protection] owner/infrastructure: operator op, agent forgehands",
+            out.getvalue(),
+        )
         self.assertIn("422", str(ctx.exception))
     def test_non_list_protections_is_a_step_error(self):
         path = f"/api/v1/repos/{self.REPO}/branch_protections"
         self.fake.fail[("GET", path)] = (200, "oops")
-        with self.assertRaises(StepError) as ctx:
-            self.capture(self.protection(token=self.SECRET).reconcile)
+        out = io.StringIO()
+        with self.assertRaises(StepError) as ctx, contextlib.redirect_stdout(out):
+            self.protection(token=self.SECRET).reconcile()
+        self.assertIn(
+            "[branch-protection] owner/infrastructure: operator op, agent forgehands",
+            out.getvalue(),
+        )
         self.assertIn("list", str(ctx.exception))
     def test_unreachable_forgejo_is_a_step_error(self):
         srv = Server(self.fake)

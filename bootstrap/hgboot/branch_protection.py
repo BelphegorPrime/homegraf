@@ -77,7 +77,7 @@ class BranchProtection:
             message = (f"the operator token belongs to {login} and the agent user is {self.agent_login}: the "
                        "factory refuses to protect a shared identity, because a push whitelist that holds the "
                        "operator holds the agent too")
-            warn(self.step, message)
+            warn(self.step, self._redact(message))
             raise self._fail(message)
         return login
 
@@ -103,7 +103,7 @@ class BranchProtection:
 
     def reconcile(self) -> ProtectionResult:
         operator = self._operator()
-        log(self.step, f"{self.repository}: operator {operator}, agent {self.agent_login}")
+        log(self.step, self._redact(f"{self.repository}: operator {operator}, agent {self.agent_login}"))
         branch = self._default_branch()
         rule = self._rule(branch)
         if rule is None:
@@ -123,7 +123,7 @@ class BranchProtection:
             action = "updated"
         else:
             action = "unchanged"
-        log(self.step, f"{self.repository}: protection on {branch} {action}")
+        log(self.step, self._redact(f"{self.repository}: protection on {branch} {action}"))
         return ProtectionResult(branch, action, operator, self.agent_login)
 
     def _desired(self, operator: str) -> dict:

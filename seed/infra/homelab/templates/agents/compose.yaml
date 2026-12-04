@@ -37,11 +37,11 @@ x-template:
     In both modes the Forgejo webhook (events: issues, pull_request_label, action_run_failure, action_run_success, push, pull_request;
     secret FORGEJO_WEBHOOK_SECRET) is required. Put a Forgejo token with write:repository and read:user into FORGEJO_TOKEN and set
     ALLOWED_REPOS to the owner/repository pairs the agents may work on (comma separated).
-    ForgeHands 0.4.10 or newer reviews and merges a repository without a workflow file without a CI run (REVIEW_WITHOUT_CI, default on);
-    with a workflow nothing changes.
+    The ForgeHands service uses FORGE_URL, FORGE_TOKEN and FORGE_WEBHOOK_SECRET; these are service environment names, distinct from
+    the FORGEJO_TOKEN and FORGEJO_WEBHOOK_SECRET secret-store and bootstrap input names. Keep credentials in the secret store, not here.
 services:
   app:
-    image: ghcr.io/belphegorprime/forgehands:v0.4.10
+    image: ghcr.io/belphegorprime/forgehands:1.0.0-rc.1
     ports:
       - "8080:8080"
     volumes:
@@ -57,9 +57,9 @@ services:
       WAIT_FOR_SAME_FILES: "1"
       # The security reviewer's token: never a value here, always from the secret store.
       FORGEJO_SECURITY_TOKEN: ${FORGEJO_SECURITY_TOKEN}
-      AGENT_SECRETS: FORGEJO_TOKEN,FORGEJO_URL,FORGEJO_SECURITY_TOKEN
-      FORGEJO_URL: http://forgejo:3000
-      FORGEJO_TOKEN: ${FORGEJO_TOKEN}
+      AGENT_SECRETS: FORGE_TOKEN,FORGE_URL,FORGEJO_SECURITY_TOKEN
+      FORGE_URL: http://forgejo:3000
+      FORGE_TOKEN: ${FORGEJO_TOKEN}
       # Label -> profile id, tier and limits; a role name is rejected as a profile id. Empty keeps direct mode off;
       # first_run names every route kind direct mode covers.
       LABEL_ROUTES: ""
@@ -114,7 +114,7 @@ services:
       WORKSPACE_DIR: /app/data/workspace
       JOBS_FILE: /app/data/jobs.json
       # Webhook mode only: the secrets Forgejo and Canvas sign with, and the URL Canvas hands out.
-      FORGEJO_WEBHOOK_SECRET: ${FORGEJO_WEBHOOK_SECRET}
+      FORGE_WEBHOOK_SECRET: ${FORGEJO_WEBHOOK_SECRET}
       OPENHANDS_WEBHOOK_SECRET: ${OPENHANDS_WEBHOOK_SECRET}
       OPENHANDS_WEBHOOK_URL: ${OPENHANDS_WEBHOOK_URL}
     init: true

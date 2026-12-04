@@ -306,7 +306,7 @@ def test_a_template_with_routes_routes_its_sidecar_and_keeps_its_secrets(agent):
     assert env["SECURITY_REVIEWERS"] == ""
     assert env["WAIT_FOR_SAME_FILES"] == "1"
     assert env["FORGEJO_SECURITY_TOKEN"] == "${FORGEJO_SECURITY_TOKEN}"   # substitution, never a value
-    assert "AGENT_SECRETS: FORGEJO_TOKEN,FORGEJO_URL,FORGEJO_SECURITY_TOKEN" in app.compose
+    assert "AGENT_SECRETS: FORGE_TOKEN,FORGE_URL,FORGEJO_SECURITY_TOKEN" in app.compose
     assert "FORGEJO_WEBHOOK_SECRET" in app.first_run                  # needed in direct mode too
     assert "GET /api/agent-profiles" in app.first_run and "profile ids" in app.first_run
     assert "/srv/docker/agents/openhands:/root/.openhands" in app.compose
@@ -335,12 +335,19 @@ def test_the_agents_form_limits_are_numbers_forgehands_accepts(agent):
     assert int(limits["MAX_CONCURRENT_PER_TIER"]) <= int(limits["MAX_CONCURRENT"])   # as FactoryConfig requires
 
 
-def test_the_agents_template_pins_a_supported_forgehands_release(agent):
-    image = yaml.safe_load(_agents(agent).compose)["services"]["agents"]["image"]
-    name, _, version = image.rpartition(":")
-    assert name == "ghcr.io/belphegorprime/forgehands"
-    assert re.fullmatch(r"v\d+\.\d+\.\d+", version), version
-    assert tuple(int(part) for part in version[1:].split(".")) >= (0, 4, 2)   # tiers, fallback/escalation, security review
+def test_the_agents_template_pins_forgehands_1_rc1_and_supported_environment(agent):
+    app = _agents(agent)
+    doc = yaml.safe_load(app.compose)
+    assert doc["services"]["agents"]["image"] == "ghcr.io/belphegorprime/forgehands:1.0.0-rc.1"
+    env = doc["services"]["agents"]["environment"]
+    assert {key: env[key] for key in ("FORGE_URL", "FORGE_TOKEN", "FORGE_WEBHOOK_SECRET", "AGENT_SECRETS", "STATUS_TOKEN")} == {
+        "FORGE_URL": "http://forgejo:3000", "FORGE_TOKEN": "${FORGEJO_TOKEN}",
+        "FORGE_WEBHOOK_SECRET": "${FORGEJO_WEBHOOK_SECRET}",
+        "AGENT_SECRETS": "FORGE_TOKEN,FORGE_URL,FORGEJO_SECURITY_TOKEN", "STATUS_TOKEN": "${STATUS_TOKEN}"}
+    for key in ("FORGEJO_URL", "FORGEJO_TOKEN", "FORGEJO_WEBHOOK_SECRET", "HUMAN_REVIEW_ROUNDS", "HANDBACK_HANDLING", "STATUS_PUBLIC"):
+        assert key not in env
+    assert env["LABEL_ROUTES"] == ""
+    assert env["OPENHANDS_API_URL"] == ""
 
 
 def test_the_agents_template_has_the_0_4_settings_and_no_tier_budgets(agent):
@@ -412,8 +419,8 @@ def test_the_agents_form_keeps_every_credential_out_of_the_generated_compose(age
     app = _agents(agent)
     env = yaml.safe_load(app.compose)["services"]["agents"]["environment"]
     assert env["FORGEHANDS_GATEWAY_API_KEY"] == "${FORGEHANDS_GATEWAY_API_KEY}"
-    assert env["FORGEJO_TOKEN"] == "${FORGEJO_TOKEN}"                 # the agent's token, from the secret store
-    assert env["FORGEJO_WEBHOOK_SECRET"] == "${FORGEJO_WEBHOOK_SECRET}"
+    assert env["FORGE_TOKEN"] == "${FORGEJO_TOKEN}"                   # ForgeHands passes its value to agents as FORGEJO_TOKEN
+    assert env["FORGE_WEBHOOK_SECRET"] == "${FORGEJO_WEBHOOK_SECRET}"
     for name in ("FORGEHANDS_GATEWAY_API_KEY", "FORGEJO_TOKEN", "FORGEJO_WEBHOOK_SECRET", "STATUS_TOKEN"):
         assert app.secrets[name] and app.secrets[name] not in app.compose   # a value never lands in the compose file
     assert not [value for value in env.values() if isinstance(value, str) and value in app.secrets.values()]
@@ -538,6 +545,9 @@ def test_the_agents_first_run_names_the_webhook_events_the_pinned_release_needs(
     text = _agents(agent).first_run
     for event in ("issues", "pull_request_label", "action_run_failure", "action_run_success", "push", "pull_request"):
         assert re.search(rf"\b{event}\b", text), event
+    assert "main_red" not in text
+    assert "secret-store" in text.lower()
+    assert "bootstrap input" in text.lower()
 
 
 def test_the_ingress_of_a_template_with_routes_declares_both_hosts(agent):

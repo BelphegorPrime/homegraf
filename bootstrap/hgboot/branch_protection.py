@@ -9,7 +9,7 @@ from .factory_ci import _repository
 from .http import Unreachable, request
 from .steps import StepError, log, warn
 STEP = "branch-protection"
-# TODO(check task): Forgejo 17.0.2 swagger has no force-push or deletion field; ticket #394 verifies
+# Forgejo 17.0.1 EditBranchProtectionOption has no force-push or deletion fields.
 NO_FORCE_PUSH_FIELDS: dict = {}
 @dataclass(frozen=True)
 class ProtectionResult:

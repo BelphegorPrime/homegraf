@@ -224,8 +224,12 @@ With ForgeHands 0.4.10 or newer a repository that has no workflow file at all (`
 `.github/workflows`, no commit status) is reviewed and merged without a CI run: the switch `REVIEW_WITHOUT_CI` defaults to on, and the
 review starts on the `pull_request` event (opened, reopened, synchronized) or on the `push`. With a workflow, nothing changes.
 
-### One Forgejo account
+### Wizard template
+The seeded ForgeHands `1.0.0-rc.1` template reads `FORGE_URL`, `FORGE_TOKEN` and `FORGE_WEBHOOK_SECRET` inside its container. The wizard secret store reuses `${FORGEJO_TOKEN}` as `FORGE_TOKEN` and `${FORGEJO_WEBHOOK_SECRET}` as `FORGE_WEBHOOK_SECRET`. `AGENT_SECRETS` is `FORGE_TOKEN,FORGE_URL,FORGEJO_SECURITY_TOKEN`; agents still receive `FORGEJO_URL` and `FORGEJO_TOKEN`. Do not use the removed `HUMAN_REVIEW_ROUNDS` or `HANDBACK_HANDLING` settings with this template.
 
+The template authenticates `/status`, `/status.json` and `/metrics` with `STATUS_TOKEN` (at least 16 characters); it does not use `STATUS_PUBLIC=1`. Direct mode stays off until configured with the required endpoint and routes. The template does not seed a `main_red` route.
+
+### One Forgejo account
 The agents act as a Forgejo user of their own, default login `homegraf-agent` (`FORGEHANDS_AGENT_LOGIN`). The factory creates it, makes it a
 collaborator with write access on every allowed repository, and gives it a token with `write:repository`, `write:issue` and `read:user` only:
 it is not an administrator — the admin endpoints answer 403 — and, as a collaborator rather than an owner, it cannot manage webhooks, mirrors

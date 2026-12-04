@@ -277,14 +277,19 @@ class HardeningTests(ProtectionTest):
             self.protection(token=self.SECRET).reconcile()
         self.assertEqual(self.fake.requests, ["/api/v1/user"])
     def test_token_is_never_printed(self):
-        self.fake.protections = [{"rule_name": "trunk"}]
+        self.fake.operator = f"owner-{self.SECRET}"
+        self.fake.default_branch = f"branch-{self.SECRET}"
+        self.fake.protections = [{"rule_name": self.fake.default_branch}]
         p = self.protection(token=self.SECRET)
         out1, err1 = self.capture(p.reconcile)
         out2, err2 = self.capture(p.reconcile)
-        self.assertNotIn(self.SECRET, out1)
-        self.assertNotIn(self.SECRET, err1)
-        self.assertNotIn(self.SECRET, out2)
-        self.assertNotIn(self.SECRET, err2)
+        for stream in (out1, err1, out2, err2):
+            self.assertNotIn(self.SECRET, stream)
+        self.assertIn("updated", out1)
+        self.assertIn("unchanged", out2)
+        for output in (out1, out2):
+            self.assertIn("operator owner-[redacted], agent forgehands", output)
+            self.assertIn("branch-[redacted]", output)
 
     def test_reconcile_logs_the_outcome(self):
         self.fake.protections = [{"rule_name": "trunk"}]
@@ -297,14 +302,15 @@ class HardeningTests(ProtectionTest):
         self.assertIn("unchanged", out2)
 
     def test_shared_identity_warns_and_hides_token(self):
-        self.fake.operator = "ForgeHands"
-        p = self.protection(token=self.SECRET, agent_login="forgehands")
+        self.fake.operator = f"Owner-{self.SECRET}"
+        p = self.protection(token=self.SECRET, agent_login=f"owner-{self.SECRET}")
         out = io.StringIO()
         err = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             with self.assertRaises(StepError) as ctx:
                 p.reconcile()
         self.assertIn("[branch-protection] WARNING:", err.getvalue())
+        self.assertIn("[redacted]", err.getvalue())
         self.assertNotIn(self.SECRET, out.getvalue())
         self.assertNotIn(self.SECRET, err.getvalue())
         self.assertNotIn(self.SECRET, str(ctx.exception))

@@ -6,7 +6,7 @@ x-template:
   health_path: /
 services:
   app:
-    image: haproxy:3.4.7-alpine
+    image: haproxy:3.4.9-alpine
     ports:
       - "8080:80"
     volumes:

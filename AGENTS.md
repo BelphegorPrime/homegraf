@@ -93,3 +93,7 @@ Nobody answers questions during the run. If the ticket leaves a decision open, w
 For code covered by a test suite, write the failing test first (skill `test-driven-development`). For a failing check, find the cause before changing anything (skill `systematic-debugging`).
 
 Documentation, configuration and YAML need no test: run the repository's validation command only.
+
+## Operator decisions
+
+Read [docs/decisions.md](docs/decisions.md) before asking the operator anything: decisions recorded there are binding and are not asked again. New operator decisions are added there.

@@ -5,6 +5,7 @@ import os
 import re
 import sys
 import tempfile
+from http.client import HTTPException
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
@@ -35,7 +36,10 @@ class _CheckAbort(Exception):
 
 
 def http(method, url, **kwargs):
-    return request(method, url, timeout=15, redirect=False, **kwargs)
+    try:
+        return request(method, url, timeout=15, redirect=False, **kwargs)
+    except HTTPException:
+        raise Unreachable("Forgejo sent an incomplete or invalid HTTP response") from None
 
 
 def call(method, url, token, *expected, body=None):

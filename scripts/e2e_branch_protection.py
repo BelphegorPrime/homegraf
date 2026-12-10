@@ -185,17 +185,18 @@ def main():
     except _CheckAbort as exc:
         result = exc.code
 
-    if created_id is not None and not args.keep:
-        try:
-            current = call("GET", repo_url, operator_token, 200, 404)
-            if current.status == 200:
-                data = current.json()
-                if not isinstance(data, dict) or data.get("id") != created_id:
-                    raise CheckFailure("scratch repository identity changed; refusing deletion")
-                call("DELETE", repo_url, operator_token, 204)
-        except (CheckFailure, Unreachable, ValueError, OSError) as exc:
-            print(f"FAIL cleanup: {redact(str(exc))}", file=sys.stderr)
-            result = 1
+    finally:
+        if created_id is not None and not args.keep:
+            try:
+                current = call("GET", repo_url, operator_token, 200, 404)
+                if current.status == 200:
+                    data = current.json()
+                    if not isinstance(data, dict) or data.get("id") != created_id:
+                        raise CheckFailure("scratch repository identity changed; refusing deletion")
+                    call("DELETE", repo_url, operator_token, 204)
+            except (CheckFailure, Unreachable, ValueError, OSError) as exc:
+                print(f"FAIL cleanup: {redact(str(exc))}", file=sys.stderr)
+                result = 1
 
     return result
 

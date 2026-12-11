@@ -5,6 +5,13 @@ other: you run two commands and answer a few questions. **This is phase 2 of fou
 
 ## Start
 
+Compose and the `./homelab.py` deployment flow still default to GHCR. Compose image overrides are:
+
+```yaml
+HOMEGRAF_IMAGE: ${HOMEGRAF_IMAGE:-ghcr.io/belphegorprime/homegraf:main}
+BOOTSTRAP_IMAGE: ${BOOTSTRAP_IMAGE:-ghcr.io/belphegorprime/homegraf-bootstrap:main}
+```
+
 ```bash
 ./setup.sh                  # asks for the host's address, how names reach it, the administrator; writes .env with random secrets
 docker compose up -d --wait # about a minute once the images are pulled
@@ -174,9 +181,9 @@ and the rewrite `*.<domain> -> <host address>`. Pitfalls:
 | `forgehands`, **only with the profile `agents`** | a Forgejo webhook becomes a signed call to OpenHands' automation webhook; with `FORGEHANDS_OPENHANDS_API_URL` and `LABEL_ROUTES` (profile ids) a Forgejo label starts the matching agent profile instead | 8080 (`PORT_FORGEHANDS`) | webhook mode by default; direct mode is opt-in, pinned `v0.4.10`; state (ledger, deliveries) in the volume `forgehands-data`, runs in `forgehands-workspace` |
 | `technitium` (Technitium DNS Server), **only with `DNS_MODE=technitium`** | answers for the domain: the wildcard to this host; an API token for the tools | 53 on the LAN address, console 8053 (user `admin`, not the e-mail address) | the profile `technitium`; set up by the bootstrap |
 | `dns` (AdGuard Home), **only with `DNS_MODE=adguard`** | answers for the domain: the wildcard to this host | 53 on the LAN address, setup 3300, admin 8053 | the profile `dns`; set up by the bootstrap |
-| `bootstrap` | one-shot: configures the services against each other | | image `ghcr.io/belphegorprime/homegraf-bootstrap`; keeps its state in the volume `bootstrap-state` |
+| `bootstrap` | one-shot: configures the services against each other | | image `${BOOTSTRAP_IMAGE}` (defaults to `ghcr.io/belphegorprime/homegraf-bootstrap:main`; see [Bootstrap image publication](#bootstrap-image-publication)); keeps its state in the volume `bootstrap-state` |
 
-| `certificates` | one-shot after `homegraf`: the private CA and ingressctl (see *What the bootstrap does*) | | the same image as the bootstrap; `docker compose logs certificates` |
+| `certificates` | one-shot after `homegraf`: the private CA and ingressctl (see *What the bootstrap does*) | | the same image via `${BOOTSTRAP_IMAGE}` (defaults to `ghcr.io/belphegorprime/homegraf-bootstrap:main`; see [Bootstrap image publication](#bootstrap-image-publication)); `docker compose logs certificates` |
 
 ### Bootstrap image publication
 
@@ -547,8 +554,7 @@ them (and without an `inventory/network.yaml`) homegraf has no Network tab at al
   `docker compose logs homegraf | grep "environment from"`. Without it, copy the values into `.env` by hand
   (`docker compose run --rm --entrypoint cat bootstrap /state/homegraf.env`; the keys are `KOMODO_API_KEY`, `KOMODO_API_SECRET`, `FORGEJO_TOKEN`,
   `HOMEGRAF_CLONE_URL`, `INFISICAL_CLIENT_ID` and `INFISICAL_CLIENT_SECRET`, the last two are `INFISICAL_BOOTSTRAP_CLIENT_ID/_SECRET` in the file).
-- The images `ghcr.io/belphegorprime/homegraf` and `...-bootstrap` are private until the project is public: `docker login ghcr.io` first, or build them
-  yourself (`docker build -t homegraf:local app`, `docker build -f bootstrap/Dockerfile -t homegraf-bootstrap:local .`) and set `HOMEGRAF_IMAGE` and `BOOTSTRAP_IMAGE`.
+- Registry access depends on the chosen registry: use `git.szb.marcel.codes` for the primary Forgejo bootstrap image or `ghcr.io` for the GitHub mirror. Authenticate with existing read-only registry credentials if required; do not assume anonymous pulls. You can also build locally (`docker build -t homegraf:local app`, `docker build -f bootstrap/Dockerfile -t homegraf-bootstrap:local .`) and set `HOMEGRAF_IMAGE` and `BOOTSTRAP_IMAGE`. Changing deployment defaults is separate work, after a Forgejo image has been pulled and run successfully.
 - `data/periphery` ends up owned by root (the agent runs as root); remove it with `sudo` or from a container.
 - `down` keeps your data; `down -v` deletes the databases **and the bootstrap's state**. Do not delete `.env` while the volumes exist: the databases would no longer open.
 - Ports 80 and 443 collide with anything else on the host that serves web pages; change `PORT_HTTP` / `PORT_HTTPS`.

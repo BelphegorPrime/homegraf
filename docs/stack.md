@@ -178,6 +178,23 @@ and the rewrite `*.<domain> -> <host address>`. Pitfalls:
 
 | `certificates` | one-shot after `homegraf`: the private CA and ingressctl (see *What the bootstrap does*) | | the same image as the bootstrap; `docker compose logs certificates` |
 
+### Bootstrap image publication
+
+The primary Forgejo workflow image is `git.szb.marcel.codes/marcel/homegraf-bootstrap`; the GitHub mirror workflow image is `ghcr.io/belphegorprime/homegraf-bootstrap`.
+
+After successful checks, Forgejo `main` pushes and GitHub mirror `main` pushes that match the filters publish `main` and `sha-<7-character commit>` tags. The GitHub mirror's branch path filters are: `bootstrap/**`, `seed/**`, `.dockerignore`, `.github/workflows/bootstrap.yaml`. Those filters do not apply to tag pushes. Pull requests do not publish on either forge.
+
+A maintainer `vX.Y.Z` release Git tag publishes `X.Y.Z`, `X.Y`, `latest`; the GitHub mirror also publishes SHA metadata (`sha-<7-character commit>`) on releases. See the maintainer release procedure: [app.md](app.md).
+
+To inspect a published manifest without publishing or pulling an image:
+
+```bash
+docker buildx imagetools inspect git.szb.marcel.codes/marcel/homegraf-bootstrap:main
+docker buildx imagetools inspect ghcr.io/belphegorprime/homegraf-bootstrap:main
+```
+
+Use the same command with the relevant published release tag to check a release. Use existing read-only registry authentication if access is required.
+
 ### Optional services (compose profiles)
 
 Off by default. `setup.sh` asks (or `OPTIONAL_SERVICES="renovate backup status" ./setup.sh --yes`); the choice is `COMPOSE_PROFILES` in `.env`.

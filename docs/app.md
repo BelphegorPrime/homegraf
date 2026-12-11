@@ -28,10 +28,23 @@ The Catalog marks such a tile with a `public` badge: plain outline when only the
 
 ## Run
 
-Two registries publish the app image:
+Two workflows publish the app image after their checks succeed:
 
-- Primary Forgejo image: `git.szb.marcel.codes/marcel/homegraf`
-- GitHub mirror image: `ghcr.io/belphegorprime/homegraf`
+| Workflow | Image on a push to `main` | Platforms |
+| --- | --- | --- |
+| [Primary Forgejo](../.forgejo/workflows/image.yaml) | `git.szb.marcel.codes/marcel/homegraf:main` | `linux/amd64` |
+| [GitHub mirror](../.github/workflows/image.yaml) | `ghcr.io/belphegorprime/homegraf:main` | `linux/amd64`, `linux/arm64` |
+
+Both workflows test, build and scan pull requests without publishing an image. Forgejo also smoke-tests the built app image. A successful push to `main` publishes the moving `:main` tag and a commit-specific `:sha-<commit>` tag. The maintainer release procedure is separate.
+
+Inspect these manifests without pulling or pushing images:
+
+```bash
+docker buildx imagetools inspect git.szb.marcel.codes/marcel/homegraf:main
+docker buildx imagetools inspect ghcr.io/belphegorprime/homegraf:main
+```
+
+Use existing read-only registry authentication if an inspect or pull requires it.
 
 `compose.yaml` defaults `HOMEGRAF_IMAGE` to `ghcr.io/belphegorprime/homegraf:main`; deployment can pin a version tag or override `HOMEGRAF_IMAGE` to any registry image. No anonymous pulls are promised; pull from the registry that holds the image you want to run.
 

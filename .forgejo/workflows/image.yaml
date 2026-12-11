@@ -164,7 +164,18 @@ jobs:
           trap 'timeout 15s docker rm -f -v "$browser" "$app" >/dev/null 2>&1 || true' EXIT
           timeout 30s docker run -d --name "$app" --network none homegraf:scan
           browser_image=mcr.microsoft.com/playwright:v1.58.2-noble@sha256:6446946a1d9fd62d9ae501312a2d76a43ee688542b21622056a372959b65d63d
-          timeout 300s docker pull "$browser_image"
+          # A cold pull of this image takes longer than one attempt; completed layers are
+          # kept, so a retry resumes instead of starting over.
+          for attempt in 1 2 3; do
+            if timeout 300s docker pull "$browser_image"; then
+              break
+            fi
+            printf 'Playwright image pull attempt %s failed\n' "$attempt" >&2
+            if [ "$attempt" = 3 ]; then
+              exit 1
+            fi
+            sleep $((attempt * 20))
+          done
           timeout 60s docker run --rm --name "$browser" --network "container:$app" -i \
             "$browser_image" bash -euo pipefail -s -- "$VERSION" <<'EOF'
           base=http://127.0.0.1:8080

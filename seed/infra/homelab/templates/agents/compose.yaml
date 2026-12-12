@@ -132,7 +132,7 @@ services:
       start_period: 15s
   openhands:
     # The all-in-one Agent Canvas image (Canvas, Agent Server and Automation Server), main on 2026-11-14.
-    image: ghcr.io/openhands/agent-canvas@sha256:360eb652ef69577d013326b2505d6bd04cbfeac257fc259e6012ae904f2270bb
+    image: ghcr.io/openhands/agent-canvas@sha256:ef1906608667bf7b6aec5b06dc7996daa3a002e84d573cea11503d9564723572
     ports:
       - "8000:8000"
     volumes:

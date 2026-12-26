@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest==9.2.0", "vermin==1.9.2"]
+test = ["pytest==9.2.0", "vermin==1.9.3"]
 
 [project.scripts]
 ingressctl = "ingressctl.cli:main"
